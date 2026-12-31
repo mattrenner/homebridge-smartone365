@@ -1,0 +1,74 @@
+{
+  "pluginAlias": "SmartOne365",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Enable Modbus on each unit at the wall first: Menu → Network → Home automation → Protocol Modbus TCP/IP, and note the Modbus ID it shows. A wrong ID makes the unit silently ignore every request.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform name",
+        "type": "string",
+        "default": "SmartOne365"
+      },
+      "controllers": {
+        "title": "Units",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "placeholder": "Hallway",
+              "description": "Accessory name. Leave empty to use the unit's serial number."
+            },
+            "host": {
+              "title": "IP address",
+              "type": "string",
+              "format": "hostname",
+              "required": true
+            },
+            "port": {
+              "title": "Port",
+              "type": "integer",
+              "default": 502,
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "unitId": {
+              "title": "Modbus ID",
+              "type": "integer",
+              "required": true,
+              "minimum": 0,
+              "maximum": 247,
+              "description": "The ID set in the unit's Home automation menu."
+            },
+            "pollInterval": {
+              "title": "Poll interval (seconds)",
+              "type": "integer",
+              "default": 20,
+              "minimum": 5,
+              "maximum": 300
+            }
+          }
+        }
+      },
+      "dewpointSensor": {
+        "title": "Show dewpoint as a temperature sensor",
+        "type": "boolean",
+        "default": true
+      },
+      "awaySwitch": {
+        "title": "Show an Away switch for each zone",
+        "type": "boolean",
+        "default": true
+      },
+      "readOnly": {
+        "title": "Read-only (never write to the units)",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}
