@@ -45,17 +45,18 @@ Give each unit a fixed IP (a DHCP reservation). Accessories are keyed by the uni
 
 | HomeKit | Unit |
 | --- | --- |
+| Target state **Off** | Zone mode off. Offered only for a room alone in its zone (every standalone unit), since it switches off the whole zone |
 | Target state **Auto** | Room mode automatic (follows the unit's schedule) |
 | Target state **Heat** or **Cool** | Room mode manual. Which one is offered follows the zone's heating/cooling season |
 | Target temperature | Schedule target in automatic mode, manual temperature in manual mode. Changing it switches the room to manual |
 | Current state Heating/Cooling | Estimated: the room is more than 0.3 °C on the wrong side of its target. The unit has no known demand register |
 | Away switch | Zone mode away (on) or home (off) |
 
-There is no Off state: the unit does not accept "off" for a room over Modbus.
+The unit's room-level off mode is read-only over Modbus, so Off goes through the zone instead. Rooms that share a zone have no Off state, so turning one off can't shut down its neighbours. Off and Away use the same zone register, as on the wall: turning Away on cancels Off. Choosing Heat, Cool, or Auto, or changing the temperature, turns an off zone back on first.
 
 ## Writes are untested on real hardware
 
-Writes follow the vendor's protocol document and have only been tested against a simulated unit. Every write is logged at info level with its exact Modbus frame. The first time, watch the wall display while you test: set a target temperature, switch back to Auto, then toggle Away. Set `readOnly: true` if anything looks wrong.
+Writes follow the vendor's protocol document and have only been tested against a simulated unit. Every write is logged at info level with its exact Modbus frame. The first time, watch the wall display while you test: set a target temperature, switch back to Auto, switch Off and back to Auto, then toggle Away. Set `readOnly: true` if anything looks wrong.
 
 ## Development
 

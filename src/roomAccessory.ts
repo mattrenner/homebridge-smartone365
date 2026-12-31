@@ -13,13 +13,15 @@ const DEMAND_HYSTERESIS = 0.3;
 /**
  * One populated room as a HomeKit Thermostat, with humidity when the sensor has it and an
  * optional dewpoint temperature sensor. Target states are AUTO (room mode 1) and HEAT or
- * COOL (room mode 2, following the zone's operative mode); there is no OFF.
+ * COOL (room mode 2, following the zone's operative mode). The room's own off mode is
+ * read-only, so OFF is offered only when the room is alone in its zone, where switching
+ * the zone off (zone mode 1) is the same thing.
  */
 export class RoomAccessory {
   private readonly thermostat: Service;
   private dewpoint?: Service;
   private servicesSynced = false;
-  private manualState?: number;
+  private validStates?: string;
   private readonly onUpdate = () => this.refresh();
 
   constructor(
@@ -98,15 +100,33 @@ export class RoomAccessory {
     return this.operativeMode(room) === OperativeMode.Cooling ? TargetHeatingCoolingState.COOL : TargetHeatingCoolingState.HEAT;
   }
 
+  /** Turning a zone off would turn off its other rooms too, so OFF needs a zone to itself. */
+  private canTurnOff(room: RoomState): boolean {
+    return [...this.controller.rooms.values()].filter(r => r.zoneId === room.zoneId).length === 1;
+  }
+
+  private isOff(room: RoomState): boolean {
+    return room.mode === RoomMode.Off || this.controller.zones.get(room.zoneId)?.zoneMode === ZoneMode.Off;
+  }
+
   private targetState(room: RoomState): number {
+    const { TargetHeatingCoolingState } = this.hap.Characteristic;
+    if (this.isOff(room) && this.canTurnOff(room)) {
+      return TargetHeatingCoolingState.OFF;
+    }
     const manual = room.mode === RoomMode.Manual || room.mode === RoomMode.ManualTemporary;
-    return manual ? this.manualStateFor(room) : this.hap.Characteristic.TargetHeatingCoolingState.AUTO;
+    return manual ? this.manualStateFor(room) : TargetHeatingCoolingState.AUTO;
+  }
+
+  private validTargetStates(room: RoomState): number[] {
+    const { OFF, AUTO } = this.hap.Characteristic.TargetHeatingCoolingState;
+    const states = [this.manualStateFor(room), AUTO];
+    return this.canTurnOff(room) ? [OFF, ...states] : states;
   }
 
   private currentState(room: RoomState): number {
     const { CurrentHeatingCoolingState } = this.hap.Characteristic;
-    const zone = this.controller.zones.get(room.zoneId);
-    if (room.mode === RoomMode.Off || zone?.zoneMode === ZoneMode.Off) {
+    if (this.isOff(room)) {
       return CurrentHeatingCoolingState.OFF;
     }
     const target = effectiveTarget(room);
@@ -119,21 +139,49 @@ export class RoomAccessory {
   private async setTargetTemperature(value: CharacteristicValue): Promise<void> {
     const room = this.require();
     const celsius = Number(value);
-    if (room.mode === RoomMode.Manual && room.manualTarget === celsius) {
+    if (room.mode === RoomMode.Manual && room.manualTarget === celsius && !this.isOff(room)) {
       return;
     }
-    await this.guardWrite(() => this.controller.setRoomManual(room, celsius));
+    await this.guardWrite(async () => {
+      await this.turnZoneOn(room);
+      await this.controller.setRoomManual(room, celsius);
+    });
   }
 
   private async setTargetState(value: CharacteristicValue): Promise<void> {
     const room = this.require();
-    if (value === this.hap.Characteristic.TargetHeatingCoolingState.AUTO) {
-      if (room.mode !== RoomMode.Automatic) {
-        await this.guardWrite(() => this.controller.setRoomAutomatic(room));
+    const { OFF, AUTO } = this.hap.Characteristic.TargetHeatingCoolingState;
+    if (value === OFF) {
+      const zone = this.controller.zones.get(room.zoneId);
+      if (!this.canTurnOff(room) || !zone) {
+        throw new this.hap.HapStatusError(this.hap.HAPStatus.INVALID_VALUE_IN_REQUEST);
       }
-    } else if (room.mode !== RoomMode.Manual) {
-      // Hold whatever the room is aiming for now, so switching to manual doesn't jump.
-      await this.guardWrite(() => this.controller.setRoomManual(room, clampTarget(effectiveTarget(room))));
+      if (zone.zoneMode !== ZoneMode.Off) {
+        await this.guardWrite(() => this.controller.setZoneMode(zone, ZoneMode.Off));
+      }
+    } else if (value === AUTO) {
+      await this.guardWrite(async () => {
+        await this.turnZoneOn(room);
+        if (room.mode !== RoomMode.Automatic) {
+          await this.controller.setRoomAutomatic(room);
+        }
+      });
+    } else {
+      await this.guardWrite(async () => {
+        await this.turnZoneOn(room);
+        if (room.mode !== RoomMode.Manual) {
+          // Hold whatever the room is aiming for now, so switching to manual doesn't jump.
+          await this.controller.setRoomManual(room, clampTarget(effectiveTarget(room)));
+        }
+      });
+    }
+  }
+
+  /** Any non-OFF choice on a switched-off zone first brings the zone back home. */
+  private async turnZoneOn(room: RoomState): Promise<void> {
+    const zone = this.controller.zones.get(room.zoneId);
+    if (zone?.zoneMode === ZoneMode.Off) {
+      await this.controller.setZoneMode(zone, ZoneMode.Home);
     }
   }
 
@@ -160,15 +208,15 @@ export class RoomAccessory {
     this.syncServices(room);
 
     const targetState = this.thermostat.getCharacteristic(Characteristic.TargetHeatingCoolingState);
-    const manualState = this.manualStateFor(room);
-    if (manualState !== this.manualState) {
-      // setProps validates the current value, which may be the old manual state or the
-      // default OFF, so allow everything while the value moves to the new state.
+    const validStates = this.validTargetStates(room);
+    if (validStates.join() !== this.validStates) {
+      // setProps validates the current value, which may be a state about to be dropped,
+      // so allow everything while the value moves to the new state.
       const { OFF, HEAT, COOL, AUTO } = Characteristic.TargetHeatingCoolingState;
-      this.manualState = manualState;
+      this.validStates = validStates.join();
       targetState.setProps({ validValues: [OFF, HEAT, COOL, AUTO] });
       targetState.updateValue(this.targetState(room));
-      targetState.setProps({ validValues: [manualState, AUTO] });
+      targetState.setProps({ validValues: validStates });
     }
 
     this.thermostat.updateCharacteristic(Characteristic.CurrentTemperature, room.temperature);
