@@ -1,0 +1,39 @@
+{
+  "name": "homebridge-smartone365",
+  "displayName": "SmartOne365",
+  "version": "0.1.0",
+  "description": "Homebridge plugin for Enetec / Eurotherm SmartOne365 underfloor heating thermostats over Modbus TCP",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "config.schema.json"
+  ],
+  "engines": {
+    "node": ">=20",
+    "homebridge": "^2.0.0"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "smartone365",
+    "modbus",
+    "underfloor-heating",
+    "thermostat"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "modbus-serial": "^8.0.25"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "homebridge": "^2.6.0",
+    "typescript": "^5.9.3"
+  }
+}
